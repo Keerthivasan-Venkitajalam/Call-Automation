@@ -1,5 +1,8 @@
 # Core dependencies
-pipecat-ai>=0.0.40
+pipecat-ai[deepgram,elevenlabs,openai,silero,websocket]>=1.19,<2
+fastapi>=0.115.6
+uvicorn[standard]>=0.32
+python-multipart>=0.0.18
 twilio>=8.10.0
 deepgram-sdk>=3.0.0
 openai>=1.12.0

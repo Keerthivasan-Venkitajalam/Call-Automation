@@ -2,9 +2,12 @@
 name = "config-driven-voice-agent"
 version = "0.1.0"
 description = "Production-grade, multi-tenant AI voice agent platform"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "pipecat-ai>=0.0.40",
+    "pipecat-ai[deepgram,elevenlabs,openai,silero,websocket]>=1.19,<2",
+    "fastapi>=0.115.6",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.18",
     "twilio>=8.10.0",
     "deepgram-sdk>=3.0.0",
     "openai>=1.12.0",
@@ -56,7 +59,7 @@ addopts = [
 
 [tool.black]
 line-length = 100
-target-version = ["py310"]
+target-version = ["py311"]
 
 [tool.ruff]
 line-length = 120
@@ -70,7 +73,7 @@ ignore = ["E501"]  # Ignore line-too-long for now
 "src/voice_agent/services/vllm_llm_service.py" = ["N801"]  # Allow vLLMLLMService class name
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 warn_return_any = false
 warn_unused_configs = true
 disallow_untyped_defs = false

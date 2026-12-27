@@ -2,35 +2,35 @@
 
 ## Python Version Requirement
 
-This project requires **Python 3.10 or higher** due to dependencies:
-- `pipecat-ai` requires Python 3.10+
-- Modern type hints (e.g., `list[str]`) require Python 3.10+
+This project requires **Python 3.11 or higher** due to dependencies:
+- `pipecat-ai` requires Python 3.11+
+- Modern type hints (e.g., `list[str]`) require Python 3.11+
 
 ## Installation Options
 
 ### Option 1: Using pyenv (Recommended)
 
-If you don't have Python 3.10+, install it using pyenv:
+If you don't have Python 3.11+, install it using pyenv:
 
 ```bash
 # Install pyenv (if not already installed)
 curl https://pyenv.run | bash
 
-# Install Python 3.10 or higher
-pyenv install 3.10.13
+# Install Python 3.11 or higher
+pyenv install 3.11.9
 
 # Set local Python version for this project
-pyenv local 3.10.13
+pyenv local 3.11.9
 
 # Verify version
-python --version  # Should show Python 3.10.13
+python --version  # Should show Python 3.11.9
 ```
 
 ### Option 2: Using conda
 
 ```bash
-# Create conda environment with Python 3.10
-conda create -n voice-agent python=3.10
+# Create conda environment with Python 3.11
+conda create -n voice-agent python=3.11
 
 # Activate environment
 conda activate voice-agent
@@ -41,11 +41,11 @@ pip install -e ".[dev]"
 
 ### Option 3: System Python
 
-If your system has Python 3.10+:
+If your system has Python 3.11+:
 
 ```bash
 # Create virtual environment
-python3.10 -m venv venv
+python3.11 -m venv venv
 
 # Activate
 source venv/bin/activate  # On Windows: venv\Scripts\activate
@@ -56,14 +56,14 @@ pip install -e ".[dev]"
 
 ## Quick Setup
 
-Once you have Python 3.10+:
+Once you have Python 3.11+:
 
 ```bash
 # Run the setup script
 ./setup.sh
 
 # Or manually:
-python3.10 -m venv venv
+python3.11 -m venv venv
 source venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
@@ -89,11 +89,11 @@ mypy src
 
 ### Issue: "Package requires a different Python"
 
-**Solution**: Ensure you're using Python 3.10 or higher. Check with `python --version`.
+**Solution**: Ensure you're using Python 3.11 or higher. Check with `python --version`.
 
 ### Issue: "pipecat-ai not found"
 
-**Solution**: This usually means Python version is too old. Pipecat requires 3.10+.
+**Solution**: This usually means Python version is too old. Pipecat requires 3.11+.
 
 ### Issue: Virtual environment activation fails
 

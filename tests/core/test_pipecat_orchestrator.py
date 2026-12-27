@@ -12,22 +12,12 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 
 from src.voice_agent.config.registry import TenantRegistry
+from src.voice_agent.core.pipecat_call import PipecatCall
 from src.voice_agent.core.pipecat_orchestrator import (
     CallMetadata,
     PipecatOrchestrator,
 )
 from src.voice_agent.core.session_manager import SessionManager
-from src.voice_agent.core.voice_pipeline import VoicePipeline
-
-
-class MockSTTConfig:
-    """Mock STT config for testing."""
-    provider = "deepgram"
-    model = "nova-2"
-    language = "en-US"
-    api_key = ""
-    interim_results = True
-    punctuate = True
 
 
 @pytest.fixture
@@ -91,6 +81,7 @@ def orchestrator(mock_tenant_registry, mock_session_manager):
     return PipecatOrchestrator(
         tenant_registry=mock_tenant_registry,
         session_manager=mock_session_manager,
+        service_builder=Mock(),
     )
 
 
@@ -115,7 +106,6 @@ class TestPipecatOrchestrator:
 
         assert orchestrator._tenant_registry == mock_tenant_registry
         assert orchestrator._session_manager is not None
-        assert orchestrator._llm_factory is not None
         assert len(orchestrator._active_pipelines) == 0
 
     def test_initialization_with_custom_session_manager(
@@ -170,45 +160,14 @@ class TestPipecatOrchestrator:
                 call_metadata=call_metadata,
             )
 
-    @pytest.mark.asyncio
-    @patch('src.voice_agent.core.pipecat_orchestrator.VoicePipeline')
-    async def test_initialize_pipeline(
-        self, mock_pipeline_class, orchestrator, mock_tenant_config
-    ):
-        """Test pipeline initialization from tenant configuration."""
-        mock_pipeline = Mock(spec=VoicePipeline)
-        mock_pipeline_class.return_value = mock_pipeline
-
-        # Mock LLM service creation
-        with patch.object(orchestrator._llm_factory, 'create_llm_service', new_callable=AsyncMock) as mock_llm:
-            mock_llm_service = Mock()
-            mock_llm.return_value = mock_llm_service
-
-            pipeline = await orchestrator.initialize_pipeline(
-                session_id="test_session",
-                tenant_config=mock_tenant_config,
-            )
-
-        assert pipeline == mock_pipeline
-        mock_pipeline_class.assert_called_once()
-
-        # Verify pipeline config was created with correct parameters
-        call_args = mock_pipeline_class.call_args
-        pipeline_config = call_args[0][0]
-
-        assert pipeline_config.session_id == "test_session"
-        assert pipeline_config.llm_service is not None
-        assert pipeline_config.stt_config is not None
-        assert pipeline_config.vad_config is not None
-        assert pipeline_config.voice_config is not None
 
     @pytest.mark.asyncio
-    @patch('src.voice_agent.core.pipecat_orchestrator.VoicePipeline')
+    @patch('src.voice_agent.core.pipecat_orchestrator.PipecatCall')
     async def test_start_session_success(
         self, mock_pipeline_class, orchestrator, call_metadata, mock_tenant_config
     ):
         """Test successful session start."""
-        mock_pipeline = AsyncMock(spec=VoicePipeline)
+        mock_pipeline = AsyncMock(spec=PipecatCall)
         mock_pipeline.initialize = AsyncMock()
         mock_pipeline_class.return_value = mock_pipeline
 
@@ -216,6 +175,7 @@ class TestPipecatOrchestrator:
             session_id="test_session",
             caller_id=call_metadata.caller_id,
             call_metadata=call_metadata,
+            transport=Mock(),
         )
 
         assert pipeline == mock_pipeline
@@ -235,12 +195,12 @@ class TestPipecatOrchestrator:
         assert orchestrator._active_pipelines["test_session"] == mock_pipeline
 
     @pytest.mark.asyncio
-    @patch('src.voice_agent.core.pipecat_orchestrator.VoicePipeline')
+    @patch('src.voice_agent.core.pipecat_orchestrator.PipecatCall')
     async def test_start_session_failure_cleanup(
         self, mock_pipeline_class, orchestrator, call_metadata
     ):
         """Test session cleanup on start failure."""
-        mock_pipeline = AsyncMock(spec=VoicePipeline)
+        mock_pipeline = AsyncMock(spec=PipecatCall)
         mock_pipeline.initialize = AsyncMock(side_effect=RuntimeError("Init failed"))
         mock_pipeline_class.return_value = mock_pipeline
 
@@ -249,6 +209,7 @@ class TestPipecatOrchestrator:
                 session_id="test_session",
                 caller_id=call_metadata.caller_id,
                 call_metadata=call_metadata,
+                transport=Mock(),
             )
 
         # Verify session was deleted on failure
@@ -258,7 +219,7 @@ class TestPipecatOrchestrator:
     async def test_stop_session_success(self, orchestrator):
         """Test successful session stop."""
         # Create mock pipeline
-        mock_pipeline = AsyncMock(spec=VoicePipeline)
+        mock_pipeline = AsyncMock(spec=PipecatCall)
         mock_pipeline.shutdown = AsyncMock()
         orchestrator._active_pipelines["test_session"] = mock_pipeline
 
@@ -292,7 +253,7 @@ class TestPipecatOrchestrator:
     @pytest.mark.asyncio
     async def test_stop_session_pipeline_error(self, orchestrator):
         """Test session stop with pipeline shutdown error."""
-        mock_pipeline = AsyncMock(spec=VoicePipeline)
+        mock_pipeline = AsyncMock(spec=PipecatCall)
         mock_pipeline.shutdown = AsyncMock(side_effect=RuntimeError("Shutdown failed"))
         orchestrator._active_pipelines["test_session"] = mock_pipeline
 
@@ -307,7 +268,7 @@ class TestPipecatOrchestrator:
 
     def test_get_active_pipeline(self, orchestrator):
         """Test retrieving active pipeline."""
-        mock_pipeline = Mock(spec=VoicePipeline)
+        mock_pipeline = Mock(spec=PipecatCall)
         orchestrator._active_pipelines["test_session"] = mock_pipeline
 
         pipeline = orchestrator.get_active_pipeline("test_session")
@@ -341,35 +302,4 @@ class TestPipecatOrchestrator:
         orchestrator._active_pipelines["session3"] = Mock()
         assert orchestrator.get_session_count() == 3
 
-    def test_build_stt_config(self, orchestrator, mock_tenant_config):
-        """Test STT configuration building."""
-        stt_config = orchestrator._build_stt_config(mock_tenant_config)
 
-        assert stt_config.model == "nova-2"
-        assert stt_config.language == "en-US"
-        assert stt_config.interim_results is True
-        assert stt_config.punctuate is True
-
-    def test_build_vad_config(self, orchestrator, mock_tenant_config):
-        """Test VAD configuration building."""
-        # Add vad config to mock
-        mock_tenant_config.vad = Mock()
-        mock_tenant_config.vad.threshold = 0.5
-        mock_tenant_config.vad.min_speech_duration_ms = 250
-        mock_tenant_config.vad.min_silence_duration_ms = 500
-
-        vad_config = orchestrator._build_vad_config(mock_tenant_config)
-
-        # Should use values from config
-        assert vad_config.threshold == 0.5
-        assert vad_config.min_speech_duration_ms == 250
-        assert vad_config.min_silence_duration_ms == 500
-
-    def test_build_voice_config(self, orchestrator, mock_tenant_config):
-        """Test voice configuration building."""
-        voice_config = orchestrator._build_voice_config(mock_tenant_config)
-
-        assert voice_config.provider == "elevenlabs"
-        assert voice_config.voice_id == "test_voice_123"
-        assert voice_config.stability == 0.5
-        assert voice_config.similarity_boost == 0.75

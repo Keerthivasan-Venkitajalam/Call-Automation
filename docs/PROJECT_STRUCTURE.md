@@ -60,7 +60,7 @@ config-driven-voice-agent/
 Contains the main orchestration components:
 - **Pipecat Orchestrator**: Manages the voice pipeline lifecycle
 - **Session Manager**: Handles conversation state and context
-- **Voice Pipeline**: Coordinates STT, LLM, TTS, and VAD components
+- **Pipecat Call**: One phone call as a Pipecat pipeline of STT, LLM and TTS services
 
 ### Services (`src/voice_agent/services/`)
 
