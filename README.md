@@ -3,7 +3,7 @@
 Grand Prize Winner - SpinSci AI Hackathon 2025  
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![Hackathon: SpinSci 2025](https://img.shields.io/badge/Hackathon-SpinSci%202025-success.svg)](https://spinsci.com/)
 [![Open Source](https://img.shields.io/badge/Open%20Source-%E2%9D%A4-red.svg)](LICENSE)
@@ -213,21 +213,21 @@ style Q fill:#7f0000,color:#ffffff,stroke:#ff5252
 
 ### Data Flow
 
-1. Incoming call arrives via Twilio WebSocket/WebRTC
-2. Pipecat Orchestrator routes call to appropriate tenant configuration based on caller ID
+1. Twilio announces a call to the `/twilio/voice` webhook, then streams its audio to the `/twilio/media` websocket
+2. The orchestrator picks the tenant by caller, by the number dialled, or by default
 3. Session Manager creates new conversation session with tenant-specific settings
-4. Voice Pipeline processes audio in real-time with concurrent stages:
+4. A [Pipecat](https://github.com/pipecat-ai/pipecat) pipeline runs the conversation:
    - VAD (Silero) detects speech boundaries for natural turn-taking
    - STT (Deepgram Nova) transcribes audio to text with streaming interim results
    - LLM (OpenAI/Ollama/vLLM) processes transcript, classifies intent, extracts parameters
    - TTS (ElevenLabs Flash v2.5/OpenAI) converts response to audio with emotional context
-5. Tool Executor handles external API calls when LLM determines tool usage needed
+5. Tool Executor runs the tools the model calls. A tool is only offered to the model once a handler is registered for it
 6. Security services encrypt data (AES-256) and authenticate API requests (OAuth 2.0)
 7. Monitoring services track per-stage latency and log all operations immutably
 
 ### Latency Optimization
 
-The platform achieves ultra-low latency through aggressive optimization at each pipeline stage:
+These are design targets for each stage. They have not been measured on live calls:
 
 | Pipeline Stage | Target Latency | Upper Limit | Optimization Strategy |
 |----------------|----------------|-------------|----------------------|
@@ -238,15 +238,15 @@ The platform achieves ultra-low latency through aggressive optimization at each 
 | Total End-to-End | ~895ms | ~1,600ms | Concurrent processing, streaming audio generation |
 
 Key optimizations include:
-- Concurrent processing: LLM begins processing as soon as STT provides interim results
-- Streaming TTS: Audio generation starts before LLM completes full response
-- Token streaming: TTS receives tokens as they're generated, not after completion
-- Full-duplex WebSocket/WebRTC for simultaneous send/receive
+- Streaming TTS: speech starts with the first finished sentence, before the full response is written
+- Turn detection: Pipecat's turn model decides when the caller has finished, instead of a fixed pause
+- Interruptions: when the caller speaks, the reply stops and audio Twilio has not played is dropped
+- Full-duplex WebSocket for simultaneous send/receive
 
 Core components include:
 - Tenant Registry for multi-tenant configuration management
 - Session Manager for conversation state tracking
-- Voice Pipeline for real-time audio processing
+- Pipecat Call for real-time audio processing
 - Authentication and Encryption Services for security
 - Audit Logger for compliance and debugging
 - Latency Monitor for performance tracking
@@ -259,7 +259,7 @@ This platform evolved from a 6.5-hour hackathon MVP to a production-ready system
 
 ### Prerequisites
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - Virtual environment tool (venv, virtualenv, or conda)
 - API keys for external services (Deepgram, OpenAI/Ollama, ElevenLabs, Twilio)
 
@@ -292,6 +292,18 @@ cp .env.example .env
 ```bash
 pytest
 ```
+
+### Answer a Phone Call
+
+1. Set the Deepgram, OpenAI, ElevenLabs and Twilio keys in `.env`, and choose a tenant with `DEFAULT_TENANT`.
+2. Start the service:
+```bash
+uvicorn voice_agent.main:app --port 8000
+```
+3. Make it reachable from the internet, for example with `ngrok http 8000`, and put that address in `PUBLIC_URL`. Restart the service.
+4. In the Twilio console, set your number's voice webhook to `POST {PUBLIC_URL}/twilio/voice`, then call the number.
+
+Twilio trial accounts cannot stream audio, so this needs an upgraded account.
 
 ### Quick Demo
 
@@ -372,13 +384,13 @@ See `config/tenants/example_healthcare.yaml` and `config/tenants/example_automot
 ```
 config-driven-voice-agent/
 ├── src/voice_agent/
+│   ├── main.py            # The service: Twilio webhook, audio websocket, health check
 │   ├── core/              # Core orchestration and pipeline components
 │   ├── services/          # External service integrations (STT, LLM, TTS, VAD)
 │   ├── adapters/          # Industry-specific adapters (FHIR, DMS)
 │   ├── security/          # Authentication and encryption services
 │   ├── config/            # Configuration management and validation
 │   ├── monitoring/        # Observability, logging, and latency tracking
-│   ├── telephony/         # Twilio integration
 │   ├── workflows/         # Conversation workflow implementations
 │   └── deployment/        # Deployment and scaling controllers
 ├── tests/                 # Comprehensive test suite with property-based tests

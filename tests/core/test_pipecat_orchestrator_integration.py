@@ -9,18 +9,18 @@ session lifecycle management, and component integration.
 
 import tempfile
 from pathlib import Path
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
 
 from src.voice_agent.config.registry import TenantRegistry
+from src.voice_agent.core.pipecat_call import PipecatCall
 from src.voice_agent.core.pipecat_orchestrator import (
     CallMetadata,
     PipecatOrchestrator,
 )
 from src.voice_agent.core.session_manager import SessionManager
-from src.voice_agent.core.voice_pipeline import VoicePipeline
 
 
 @pytest.fixture
@@ -144,149 +144,6 @@ def orchestrator(tenant_registry, session_manager):
         tenant_registry=tenant_registry,
         session_manager=session_manager,
     )
-
-
-class TestPipelineInitializationWithVariousConfigs:
-    """Test pipeline initialization with different tenant configurations."""
-
-    @pytest.mark.asyncio
-    async def test_initialize_pipeline_with_healthcare_config(
-        self, orchestrator, tenant_registry
-    ):
-        """
-        Test pipeline initialization with healthcare tenant configuration.
-
-        Validates that pipeline is correctly initialized with healthcare-specific
-        settings including persona, LLM provider, and voice configuration.
-
-        **Validates: Requirements 1.3, 1.4**
-        """
-        # Load healthcare tenant config
-        tenant_config = tenant_registry.load_tenant_config("healthcare_clinic_001")
-
-        # Mock LLM service creation
-        with patch.object(orchestrator._llm_factory, 'create_llm_service', new_callable=AsyncMock) as mock_llm:
-            mock_llm_service = Mock()
-            mock_llm.return_value = mock_llm_service
-
-            # Initialize pipeline (async method)
-            pipeline = await orchestrator.initialize_pipeline(
-                session_id="test_session_healthcare",
-                tenant_config=tenant_config,
-            )
-
-        # Verify pipeline was created
-        assert pipeline is not None
-        assert isinstance(pipeline, VoicePipeline)
-
-        # Verify pipeline configuration
-        assert pipeline.config.session_id == "test_session_healthcare"
-        assert pipeline.config.llm_service == mock_llm_service
-
-        # Verify STT configuration (uses defaults since not in tenant config)
-        assert pipeline.config.stt_config.model == "nova-2"
-        assert pipeline.config.stt_config.language == "en-US"
-
-        # Verify voice configuration
-        assert pipeline.config.voice_config.voice_id == "healthcare_voice_123"
-        assert pipeline.config.voice_config.provider == "elevenlabs"
-
-        # Verify VAD configuration (uses defaults)
-        assert pipeline.config.vad_config.threshold == 0.5
-        assert pipeline.config.vad_config.min_speech_duration_ms == 250
-
-        # Verify barge-in is enabled
-        assert pipeline.config.enable_barge_in is True
-
-    @pytest.mark.asyncio
-    async def test_initialize_pipeline_with_automotive_config(
-        self, orchestrator, tenant_registry
-    ):
-        """
-        Test pipeline initialization with automotive tenant configuration.
-
-        Validates that pipeline is correctly initialized with automotive-specific
-        settings including different LLM provider (Ollama) and TTS provider (OpenAI).
-
-        **Validates: Requirements 1.3, 1.4, 4.2**
-        """
-        # Load automotive tenant config
-        tenant_config = tenant_registry.load_tenant_config("automotive_dealer_001")
-
-        # Mock LLM service creation
-        with patch.object(orchestrator._llm_factory, 'create_llm_service', new_callable=AsyncMock) as mock_llm:
-            mock_llm_service = Mock()
-            mock_llm.return_value = mock_llm_service
-
-            # Initialize pipeline
-            pipeline = await orchestrator.initialize_pipeline(
-                session_id="test_session_automotive",
-                tenant_config=tenant_config,
-            )
-
-        # Verify pipeline was created
-        assert pipeline is not None
-        assert isinstance(pipeline, VoicePipeline)
-
-        # Verify pipeline configuration
-        assert pipeline.config.session_id == "test_session_automotive"
-
-        # Verify voice configuration (OpenAI TTS)
-        assert pipeline.config.voice_config.voice_id == "automotive_voice_456"
-        assert pipeline.config.voice_config.provider == "openai"
-
-        # Verify VAD configuration (uses defaults)
-        assert pipeline.config.vad_config.threshold == 0.5
-        assert pipeline.config.vad_config.min_speech_duration_ms == 250
-
-    @pytest.mark.asyncio
-    async def test_initialize_multiple_pipelines_concurrently(
-        self, orchestrator, tenant_registry
-    ):
-        """
-        Test initializing multiple pipelines concurrently for different tenants.
-
-        Validates that the orchestrator can handle concurrent pipeline
-        initialization for multiple tenants without conflicts.
-
-        **Validates: Requirements 1.4**
-        """
-        healthcare_config = tenant_registry.load_tenant_config("healthcare_clinic_001")
-        automotive_config = tenant_registry.load_tenant_config("automotive_dealer_001")
-
-        # Mock LLM service creation
-        with patch.object(orchestrator._llm_factory, 'create_llm_service', new_callable=AsyncMock) as mock_llm:
-            mock_llm_service = Mock()
-            mock_llm.return_value = mock_llm_service
-
-            # Initialize multiple pipelines (async calls)
-            pipeline1 = await orchestrator.initialize_pipeline(
-                session_id="session_1",
-                tenant_config=healthcare_config,
-            )
-            pipeline2 = await orchestrator.initialize_pipeline(
-                session_id="session_2",
-                tenant_config=automotive_config,
-            )
-            pipeline3 = await orchestrator.initialize_pipeline(
-                session_id="session_3",
-                tenant_config=healthcare_config,
-            )
-
-            pipelines = [pipeline1, pipeline2, pipeline3]
-
-        # Verify all pipelines were created
-        assert len(pipelines) == 3
-        assert all(isinstance(p, VoicePipeline) for p in pipelines)
-
-        # Verify each has unique session ID
-        session_ids = [p.config.session_id for p in pipelines]
-        assert len(set(session_ids)) == 3
-
-        # Verify correct configurations
-        assert pipelines[0].config.voice_config.voice_id == "healthcare_voice_123"
-        assert pipelines[1].config.voice_config.voice_id == "automotive_voice_456"
-        assert pipelines[2].config.voice_config.voice_id == "healthcare_voice_123"
 
 
 class TestCallRouting:
@@ -415,7 +272,7 @@ class TestSessionLifecycleManagement:
 
         # Mock pipeline initialization
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline = AsyncMock(spec=VoicePipeline)
+            mock_pipeline = AsyncMock(spec=PipecatCall)
             mock_pipeline.initialize = AsyncMock()
             mock_pipeline.shutdown = AsyncMock()
             mock_init.return_value = mock_pipeline
@@ -461,15 +318,15 @@ class TestSessionLifecycleManagement:
         """
         # Mock pipeline initialization
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline1 = AsyncMock(spec=VoicePipeline)
+            mock_pipeline1 = AsyncMock(spec=PipecatCall)
             mock_pipeline1.initialize = AsyncMock()
             mock_pipeline1.shutdown = AsyncMock()
 
-            mock_pipeline2 = AsyncMock(spec=VoicePipeline)
+            mock_pipeline2 = AsyncMock(spec=PipecatCall)
             mock_pipeline2.initialize = AsyncMock()
             mock_pipeline2.shutdown = AsyncMock()
 
-            mock_pipeline3 = AsyncMock(spec=VoicePipeline)
+            mock_pipeline3 = AsyncMock(spec=PipecatCall)
             mock_pipeline3.initialize = AsyncMock()
             mock_pipeline3.shutdown = AsyncMock()
 
@@ -524,7 +381,7 @@ class TestSessionLifecycleManagement:
 
         # Mock pipeline initialization to fail
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline = AsyncMock(spec=VoicePipeline)
+            mock_pipeline = AsyncMock(spec=PipecatCall)
             mock_pipeline.initialize = AsyncMock(side_effect=RuntimeError("Init failed"))
             mock_init.return_value = mock_pipeline
 
@@ -558,7 +415,7 @@ class TestSessionLifecycleManagement:
 
         # Mock pipeline with failing shutdown
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline = AsyncMock(spec=VoicePipeline)
+            mock_pipeline = AsyncMock(spec=PipecatCall)
             mock_pipeline.initialize = AsyncMock()
             mock_pipeline.shutdown = AsyncMock(side_effect=RuntimeError("Shutdown failed"))
             mock_init.return_value = mock_pipeline
@@ -584,41 +441,6 @@ class TestSessionLifecycleManagement:
 class TestComponentIntegration:
     """Test component integration and data flow."""
 
-    @pytest.mark.asyncio
-    async def test_tenant_registry_to_pipeline_integration(self, orchestrator, tenant_registry):
-        """
-        Test data flow from tenant registry to pipeline initialization.
-
-        Validates that tenant configuration is correctly passed through
-        the orchestrator to create a properly configured pipeline.
-
-        **Validates: Requirements 1.3, 1.4**
-        """
-        # Load tenant config
-        tenant_config = tenant_registry.load_tenant_config("healthcare_clinic_001")
-
-        # Mock LLM service
-        with patch.object(orchestrator._llm_factory, 'create_llm_service', new_callable=AsyncMock) as mock_llm:
-            mock_llm_service = Mock()
-            mock_llm.return_value = mock_llm_service
-
-            # Initialize pipeline
-            pipeline = await orchestrator.initialize_pipeline(
-                session_id="integration_test",
-                tenant_config=tenant_config,
-            )
-
-            # Verify LLM factory was called with correct config
-            mock_llm.assert_called_once()
-            llm_config_arg = mock_llm.call_args[0][0]
-            assert llm_config_arg.provider == "openai"
-            assert llm_config_arg.model == "gpt-4"
-            assert llm_config_arg.temperature == 0.7
-
-            # Verify pipeline received correct configuration
-            assert pipeline.config.llm_service == mock_llm_service
-            assert pipeline.config.stt_config.model == "nova-2"
-            assert pipeline.config.voice_config.voice_id == "healthcare_voice_123"
 
     @pytest.mark.asyncio
     async def test_session_manager_integration(self, orchestrator):
@@ -640,7 +462,7 @@ class TestComponentIntegration:
 
         # Mock pipeline
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline = AsyncMock(spec=VoicePipeline)
+            mock_pipeline = AsyncMock(spec=PipecatCall)
             mock_pipeline.initialize = AsyncMock()
             mock_pipeline.shutdown = AsyncMock()
             mock_init.return_value = mock_pipeline
@@ -689,7 +511,7 @@ class TestComponentIntegration:
 
         # Mock pipeline
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline = AsyncMock(spec=VoicePipeline)
+            mock_pipeline = AsyncMock(spec=PipecatCall)
             mock_pipeline.initialize = AsyncMock()
             mock_pipeline.shutdown = AsyncMock()
             mock_init.return_value = mock_pipeline
@@ -748,11 +570,11 @@ class TestComponentIntegration:
         """
         # Mock pipeline
         with patch.object(orchestrator, 'initialize_pipeline', new_callable=AsyncMock) as mock_init:
-            mock_pipeline1 = AsyncMock(spec=VoicePipeline)
+            mock_pipeline1 = AsyncMock(spec=PipecatCall)
             mock_pipeline1.initialize = AsyncMock()
             mock_pipeline1.shutdown = AsyncMock()
 
-            mock_pipeline2 = AsyncMock(spec=VoicePipeline)
+            mock_pipeline2 = AsyncMock(spec=PipecatCall)
             mock_pipeline2.initialize = AsyncMock()
             mock_pipeline2.shutdown = AsyncMock()
 

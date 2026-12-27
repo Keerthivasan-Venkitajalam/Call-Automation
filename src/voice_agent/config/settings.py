@@ -46,6 +46,19 @@ class Settings(BaseSettings):
         default=Path("./config/tenants"), description="Directory containing tenant configs"
     )
 
+    default_tenant: str = Field(
+        default="", description="Tenant that takes calls no other rule matches"
+    )
+    tenant_numbers: dict[str, str] = Field(
+        default_factory=dict,
+        description='Phone numbers and their tenants, as JSON: {"+15551234567": "example_healthcare"}',
+    )
+
+    # Telephony
+    public_url: str = Field(
+        default="", description="Address Twilio reaches this service at, such as https://voice.example.com"
+    )
+
     # Logging
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         default="INFO", description="Logging level"

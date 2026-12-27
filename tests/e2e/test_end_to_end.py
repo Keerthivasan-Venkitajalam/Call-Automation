@@ -26,23 +26,12 @@ from src.voice_agent.core.pipecat_orchestrator import (
 )
 from src.voice_agent.core.session_manager import SessionManager
 from src.voice_agent.monitoring.latency_monitor import LatencyMonitor
-from src.voice_agent.telephony.twilio_integration import TwilioIntegration
 
 
 @pytest.fixture
 def latency_monitor():
     """Create latency monitor for testing."""
     return LatencyMonitor()
-
-
-@pytest.fixture
-def mock_twilio_integration():
-    """Create mock Twilio integration."""
-    integration = AsyncMock(spec=TwilioIntegration)
-    integration.connect = AsyncMock()
-    integration.disconnect = AsyncMock()
-    integration.send_audio = AsyncMock()
-    return integration
 
 
 @pytest.fixture
@@ -91,7 +80,7 @@ class TestCompleteCallFlow:
     @pytest.mark.asyncio
     @pytest.mark.e2e
     async def test_complete_healthcare_appointment_booking_flow(
-        self, mock_twilio_integration, mock_fhir_adapter, latency_monitor
+        self, mock_fhir_adapter, latency_monitor
     ):
         """
         Test complete call flow for healthcare appointment booking.
@@ -190,7 +179,7 @@ class TestCompleteCallFlow:
     @pytest.mark.asyncio
     @pytest.mark.e2e
     async def test_complete_automotive_service_booking_flow(
-        self, mock_twilio_integration, latency_monitor
+        self, latency_monitor
     ):
         """
         Test complete call flow for automotive service booking.

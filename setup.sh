@@ -7,10 +7,10 @@ echo "Setting up Config-Driven Voice Agent Platform..."
 
 # Check Python version
 python_version=$(python3 --version 2>&1 | awk '{print $2}')
-required_version="3.10"
+required_version="3.11"
 
 if [ "$(printf '%s\n' "$required_version" "$python_version" | sort -V | head -n1)" != "$required_version" ]; then
-    echo "Error: Python 3.10 or higher is required. Found: $python_version"
+    echo "Error: Python 3.11 or higher is required. Found: $python_version"
     exit 1
 fi
 

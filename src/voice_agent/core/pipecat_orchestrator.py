@@ -1,25 +1,27 @@
 """
-Pipecat Orchestrator for managing voice agent pipeline lifecycle.
+Runs calls on Pipecat.
 
-This module provides the PipecatOrchestrator class that integrates all components
-of the voice agent platform: Tenant Registry, Session Manager, Voice Pipeline,
-and handles call routing and session lifecycle management.
+The PipecatOrchestrator finds the tenant a call belongs to, opens a session for it, and runs the
+call on a Pipecat pipeline built from that tenant's configuration.
 
 **Validates: Requirements 1.3, 1.4, 11.5**
 """
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from pipecat.transports.base_transport import BaseTransport
+
 from ..config.registry import TenantRegistry
 from ..config.schema import TenantConfig
-from ..services.elevenlabs_tts_service import VoiceConfig
-from ..services.llm_factory import LLMProviderFactory
-from ..services.stt_service import STTConfig
-from ..services.vad_module import VADConfig
+from ..config.settings import Settings
+from ..config.settings import settings as default_settings
+from .pipecat_call import PipecatCall
+from .pipecat_services import CallServices, build_services
 from .session_manager import SessionManager
-from .voice_pipeline import PipelineConfig, StreamingConfig, VoicePipeline
+from .tool_executor import ToolExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ class CallMetadata:
 
 class PipecatOrchestrator:
     """
-    Pipecat Orchestrator integrating all voice agent components.
+    Connects tenants, sessions and tools to Pipecat pipelines.
 
     **Validates: Requirements 1.3, 1.4, 11.5**
     """
@@ -45,102 +47,91 @@ class PipecatOrchestrator:
         self,
         tenant_registry: TenantRegistry,
         session_manager: SessionManager | None = None,
+        settings: Settings = default_settings,
+        tool_executor: ToolExecutor | None = None,
+        service_builder: Callable[[TenantConfig, Settings], CallServices] = build_services,
     ):
-        """Initialize the Pipecat Orchestrator."""
+        """
+        Initialize the Pipecat Orchestrator.
+
+        Args:
+            tenant_registry: Where tenant configurations come from
+            session_manager: Keeps what was said in each call
+            settings: API keys and addresses
+            tool_executor: Holds the handlers for the tools tenants configure
+            service_builder: Makes the speech and language services for a tenant
+        """
         self._tenant_registry = tenant_registry
         self._session_manager = session_manager or SessionManager()
-        self._llm_factory = LLMProviderFactory()
-        self._active_pipelines: dict[str, VoicePipeline] = {}
+        self._settings = settings
+        self._tool_executor = tool_executor or ToolExecutor()
+        self._build_services = service_builder
+        self._active_pipelines: dict[str, PipecatCall] = {}
         logger.info("Pipecat Orchestrator initialized")
 
     def route_call(self, caller_id: str, call_metadata: CallMetadata) -> TenantConfig:
-        """Route incoming call to appropriate tenant configuration."""
-        logger.info("Routing call from caller_id=%s", caller_id)
-        tenant_id = self._tenant_registry.get_tenant_by_caller(caller_id)
+        """
+        Find the tenant for a call: by who is calling, then by the number they dialled, then the default.
+
+        Raises:
+            KeyError: If none of those leads to a tenant
+        """
+        try:
+            tenant_id = self._tenant_registry.get_tenant_by_caller(caller_id)
+        except KeyError:
+            tenant_id = self._tenant_for_number(call_metadata.to_number) or self._settings.default_tenant
+            if not tenant_id:
+                raise
         tenant_config = self._tenant_registry.load_tenant_config(tenant_id)
         logger.info("Routed to tenant: %s", tenant_id)
         return tenant_config
+
+    def _tenant_for_number(self, number: str | None) -> str | None:
+        if not number:
+            return None
+        try:
+            return self._tenant_registry.get_tenant_by_caller(number)
+        except KeyError:
+            return None
 
     async def initialize_pipeline(
         self,
         session_id: str,
         tenant_config: TenantConfig,
-    ) -> VoicePipeline:
-        """Initialize voice pipeline from tenant configuration."""
-        logger.info("Initializing pipeline for session=%s, tenant=%s", session_id, tenant_config.tenant_id)
+        transport: BaseTransport | None = None,
+    ) -> PipecatCall:
+        """Create the Pipecat call for a session from its tenant's configuration."""
+        if transport is None:
+            raise ValueError("A call needs a transport to carry its audio")
 
-        # Create LLM service
-        llm_service = await self._llm_factory.create_llm_service(tenant_config.llm)
+        def remember(speaker: str, text: str) -> None:
+            self._session_manager.add_turn(session_id, speaker, text)
 
-        # Build STT configuration
-        stt_config = self._build_stt_config(tenant_config)
-
-        # Build VAD configuration
-        vad_config = self._build_vad_config(tenant_config)
-
-        # Build voice configuration
-        voice_config = self._build_voice_config(tenant_config)
-
-        # Build streaming configuration
-        streaming_config = StreamingConfig(
-            enable_concurrent_processing=True,
-            enable_early_llm_start=False,
+        return PipecatCall(
+            tenant=tenant_config,
+            transport=transport,
+            services=self._build_services(tenant_config, self._settings),
+            tools=self._tool_executor,
+            on_turn=remember,
         )
 
-        # Create pipeline configuration
-        pipeline_config = PipelineConfig(
-            session_id=session_id,
-            stt_config=stt_config,
-            llm_service=llm_service,
-            vad_config=vad_config,
-            voice_config=voice_config,
-            enable_barge_in=True,
-            enable_interim_processing=False,
-            streaming_config=streaming_config,
-        )
-
-        # Create and return pipeline
-        pipeline = VoicePipeline(pipeline_config)
-        logger.info("Pipeline initialized for session: %s", session_id)
-        return pipeline
-
-    def _build_stt_config(self, tenant_config: TenantConfig) -> STTConfig:
-        """Build STT configuration from tenant config."""
-        stt = getattr(tenant_config, 'stt', None)
-        return STTConfig(
-            api_key=getattr(stt, 'api_key', None) or "" if stt else "",
-            model=getattr(stt, 'model', "nova-2") if stt else "nova-2",
-            language=getattr(stt, 'language', "en-US") if stt else "en-US",
-            interim_results=getattr(stt, 'interim_results', True) if stt else True,
-            punctuate=getattr(stt, 'punctuate', True) if stt else True,
-        )
-
-    def _build_vad_config(self, tenant_config: TenantConfig) -> VADConfig:
-        """Build VAD configuration from tenant config."""
-        vad = getattr(tenant_config, 'vad', None)
-        return VADConfig(
-            threshold=getattr(vad, 'threshold', 0.5) if vad else 0.5,
-            min_speech_duration_ms=getattr(vad, 'min_speech_duration_ms', 250) if vad else 250,
-            min_silence_duration_ms=getattr(vad, 'min_silence_duration_ms', 500) if vad else 500,
-        )
-
-    def _build_voice_config(self, tenant_config: TenantConfig) -> VoiceConfig:
-        """Build voice configuration from tenant config."""
-        return VoiceConfig(
-            provider=getattr(tenant_config.tts, 'provider', "elevenlabs"),
-            voice_id=tenant_config.persona.voice_id,
-            stability=getattr(tenant_config.tts, 'stability', 0.5),
-            similarity_boost=getattr(tenant_config.tts, 'similarity_boost', 0.75),
-            style=getattr(tenant_config.tts, 'style', 0.0),
-            use_speaker_boost=getattr(tenant_config.tts, 'use_speaker_boost', True),
-        )
+    async def run_call(self, call_metadata: CallMetadata, transport: BaseTransport) -> dict[str, Any] | None:
+        """Run a call from pick-up to hang-up, and return its session summary."""
+        session_id = call_metadata.call_sid
+        call = await self.start_session(session_id, call_metadata.caller_id, call_metadata, transport)
+        try:
+            await call.run()
+        finally:
+            summary = await self.stop_session(session_id)
+        return summary
 
     async def start_session(
         self,
         session_id: str,
         caller_id: str,
         call_metadata: CallMetadata,
-    ) -> VoicePipeline:
+        transport: BaseTransport | None = None,
+    ) -> PipecatCall:
         """
         Start a new voice session.
 
@@ -150,9 +141,10 @@ class PipecatOrchestrator:
             session_id: Unique session identifier
             caller_id: Caller identification
             call_metadata: Call metadata
+            transport: Carries the call's audio
 
         Returns:
-            Initialized and started VoicePipeline
+            The call, ready to run
 
         Raises:
             KeyError: If caller cannot be routed to tenant
@@ -181,7 +173,7 @@ class PipecatOrchestrator:
             logger.info("Created session: %s for tenant: %s", session_id, tenant_config.tenant_id)
 
             # Initialize pipeline
-            pipeline = await self.initialize_pipeline(session_id, tenant_config)
+            pipeline = await self.initialize_pipeline(session_id, tenant_config, transport)
 
             # Initialize pipeline components
             await pipeline.initialize()
@@ -247,7 +239,7 @@ class PipecatOrchestrator:
 
         return summary
 
-    def get_active_pipeline(self, session_id: str) -> VoicePipeline | None:
+    def get_active_pipeline(self, session_id: str) -> PipecatCall | None:
         """
         Get active pipeline for a session.
 
@@ -255,7 +247,7 @@ class PipecatOrchestrator:
             session_id: Session identifier
 
         Returns:
-            VoicePipeline if active, None otherwise
+            The call if active, None otherwise
         """
         return self._active_pipelines.get(session_id)
 

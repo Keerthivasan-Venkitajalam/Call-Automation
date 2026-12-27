@@ -12,7 +12,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy requirements and install Python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
 # Stage 2: Runtime
 FROM python:3.11-slim
@@ -25,15 +25,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Python dependencies from builder
-COPY --from=builder /root/.local /root/.local
+COPY --from=builder /install /usr/local
 
 # Copy application code
 COPY src/ ./src/
 COPY config/ ./config/
 COPY .env.example .env
 
-# Make sure scripts in .local are usable
-ENV PATH=/root/.local/bin:$PATH
+ENV PYTHONPATH=/app/src
 
 # Create non-root user for security
 RUN useradd -m -u 1000 voiceagent && \

@@ -6,16 +6,16 @@ The testing framework for the Config-Driven Voice Agent Platform has been config
 
 ## Python Version Requirement
 
-**IMPORTANT**: This project requires Python 3.10 or higher due to the `pipecat-ai` dependency.
+**IMPORTANT**: This project requires Python 3.11 or higher due to the `pipecat-ai` dependency.
 
 Current system Python version: 3.9.6
-Required Python version: >=3.10
+Required Python version: >=3.11
 
-### Installing Python 3.10+
+### Installing Python 3.11+
 
 #### macOS (using Homebrew)
 ```bash
-brew install python@3.10
+brew install python@3.11
 # or
 brew install python@3.11
 ```
@@ -23,14 +23,14 @@ brew install python@3.11
 #### macOS (using pyenv)
 ```bash
 brew install pyenv
-pyenv install 3.10.13
-pyenv local 3.10.13
+pyenv install 3.11.9
+pyenv local 3.11.9
 ```
 
 #### Ubuntu/Debian
 ```bash
 sudo apt update
-sudo apt install python3.10 python3.10-venv python3.10-dev
+sudo apt install python3.11 python3.11-venv python3.11-dev
 ```
 
 #### Windows
@@ -103,14 +103,14 @@ Shared fixtures include:
 
 ## Installation
 
-### Step 1: Create Virtual Environment with Python 3.10+
+### Step 1: Create Virtual Environment with Python 3.11+
 
 ```bash
-# Using python3.10 explicitly
-python3.10 -m venv venv
+# Using python3.11 explicitly
+python3.11 -m venv venv
 
 # Or using pyenv
-pyenv local 3.10.13
+pyenv local 3.11.9
 python -m venv venv
 ```
 
@@ -265,7 +265,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-python@v4
         with:
-          python-version: '3.10'
+          python-version: '3.11'
       - run: pip install -e ".[dev]"
       - run: pytest --cov=src --cov-report=xml
       - uses: codecov/codecov-action@v3
@@ -277,7 +277,7 @@ jobs:
 **Solution**: Install development dependencies with `pip install -e ".[dev]"`
 
 ### Issue: "Python version mismatch"
-**Solution**: Ensure you're using Python 3.10 or higher. Check with `python --version`
+**Solution**: Ensure you're using Python 3.11 or higher. Check with `python --version`
 
 ### Issue: "Import errors in tests"
 **Solution**: Install the project in editable mode with `pip install -e .`

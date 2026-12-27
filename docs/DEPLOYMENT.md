@@ -48,6 +48,8 @@ This guide covers deploying the Config-Driven Voice Agent Platform using Docker 
    - API: http://localhost:8000
    - Health check: http://localhost:8000/health
 
+5. **Connect a phone number:** set `PUBLIC_URL` to the address Twilio can reach, then set the number's voice webhook to `POST {PUBLIC_URL}/twilio/voice`.
+
 ### Production Docker Build
 
 1. **Build production image:**
